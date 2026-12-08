@@ -1,0 +1,716 @@
+LUMERA — MASTER INTEGRATION CHECKLIST
+====================================
+Version: 1.0
+Created: 2026-12-07
+Project: Lumera Skincare E-commerce
+Purpose: Living record of integration checks to run after all implementation phases.
+
+IMPORTANT WORKFLOW
+------------------
+1. This file belongs in the PROJECT ROOT beside index.php.
+2. Keep it in the project and update it whenever a phase patch adds, changes,
+   or resolves an integration requirement.
+3. Do not mark a check PASS merely because PHP syntax checks or a migration
+   dry-run passed. PASS requires the stated runtime behavior to be tested.
+4. Record the date, environment, result, and evidence for every executed check.
+5. Use a backed-up local/test database and test payment credentials. Never run
+   destructive or real-money tests against production.
+6. Account-dependent checks may now run because Phase 5 recovery and SMTP work
+   are integrated. Use the intended reset flow; do not edit password hashes
+   manually as a workaround.
+
+STATUS KEY
+----------
+[ ] NOT RUN
+[~] BLOCKED / PARTIALLY VERIFIED
+[x] PASS — runtime behavior verified
+[!] FAIL — defect found; create a repair task
+
+CURRENT IMPLEMENTATION RECORD
+-----------------------------
+- Phase 1 security patch: applied to local project; login page opens. Full
+  security and form/AJAX integration checks remain NOT RUN.
+- Phase 2 migration 20261207_001_reconcile_schema_integrity: APPLIED.
+- Phase 3 migration 20261207_002_inventory_reservations: APPLIED.
+- Phase 3 runtime/concurrency checks: NOT RUN.
+- Phase 5 migration 20261207_004_customer_coupon_integrity: APPLIED. User
+  confirmed the database migration and SMTP/mail delivery both work. Full
+  password-reset, staged email-change, coupon concurrency, and address-history
+  browser checks remain in this checklist for the final integration run.
+- Phase 4 scope: retain Paystack; remove Flutterwave; do NOT implement Stripe.
+- Phase 4 Paystack-only patch integrated into the latest local project. Migration
+  20261207_003_paystack_payment_lifecycle is APPLIED.
+- Phase 4 includes durable payment attempts, signed webhook inbox/worker,
+  Paystack reconciliation, full-refund tracking, Flutterwave removal, and
+  preservation of paid Flutterwave history. Copilot reported PHP lint and
+  CLI dry-runs passed; live provider/API/browser tests remain NOT RUN.
+- No Stripe implementation is planned or included.
+- Phase 5 patch integrated. Migration 20261207_004_customer_coupon_integrity
+  is APPLIED. User confirmed the migration and SMTP/mail delivery tests passed.
+  Password reset/token edge cases, staged email-change edge cases, coupon
+  concurrency, address snapshot behavior, and derived statistics still require
+  the final browser/database regression run.
+- Phase 5 final review also fixes profile POST/redirect output ordering, removes
+  unsupported coupon discount types from the admin form, serializes verification
+  resend and email-address collision checks, uses database time for coupon
+  eligibility, and uses coupon_reservations as the canonical usage-capacity ledger.
+- Phase 6 overlay prepared from the latest post-Phase-5 source. It includes the
+  future-enhancements amendments, dynamic navigation/footer, About/Contact pages,
+  live admin dashboard/report export, Reviews moderation, Settings, storefront
+  media manager, admin customer/product policies, upload lifecycle/security,
+  asynchronous shop sorting, and corrected admin number controls. Runtime checks
+  remain pending until the user integrates and exercises the patch.
+
+PHASE 1 — SECURITY FOUNDATION
+-----------------------------
+SEC-01 [ ] Confirm the real .env is not tracked by Git and is excluded by
+           .gitignore. Confirm .env.example contains placeholders only.
+SEC-02 [ ] Rotate previously exposed SMTP and payment credentials; confirm
+           old credentials no longer work. (Credential rotation must be done
+           in the provider dashboards.)
+SEC-03 [ ] Search tracked source and Git history for hardcoded secrets.
+SEC-04 [ ] Confirm database, mail, and Paystack configuration load from
+           environment variables in local and production configurations.
+SEC-05 [ ] Confirm login regenerates the session ID after successful auth.
+SEC-06 [ ] Confirm session cookies use HttpOnly, SameSite, and Secure under
+           HTTPS; confirm local HTTP development remains usable.
+SEC-07 [ ] Confirm logout invalidates the server session and cookie.
+SEC-08 [ ] Confirm inactive/deleted users cannot continue using an existing
+           session after account status changes.
+SEC-09 [~] Open every admin page directly while logged out; each must deny
+           access before output or database mutations. Representative pages and
+           endpoints denied unauthenticated access; not every admin route was tested.
+SEC-10 [ ] Confirm customer accounts cannot invoke admin actions by crafting
+           requests or changing client-side values.
+SEC-11 [ ] Confirm every state-changing browser form/AJAX action requires a
+           valid CSRF token; missing/invalid tokens are rejected.
+SEC-12 [ ] Confirm state-changing actions use POST, not GET.
+SEC-13 [ ] Confirm payment webhooks use provider signature validation and are
+           not incorrectly protected by browser CSRF tokens.
+SEC-14 [ ] Confirm test-mail.php and payment-simulate.php are removed or
+           inaccessible in the application build.
+SEC-15 [ ] Trigger a controlled exception; visitors must see a safe message,
+           while diagnostic details are written to private logs.
+SEC-16 [~] Check Linux case-sensitive paths, redirects, callback URLs, asset
+           URLs, and internal links for 404s or unexpected output. Local browser
+           runs showed repeated resource 404s; Linux paths remain untested.
+SEC-17 [!] Confirm no PHP warnings/notices, stack traces, or secret values are
+           emitted in normal or failed requests. Invalid customer order ID
+           emitted a headers-already-sent warning and local filesystem path.
+
+PHASE 2 — DATABASE RECONCILIATION
+--------------------------------
+DB-01 [x] Confirm migration 20261207_001_reconcile_schema_integrity is
+           recorded as applied in the migration table. User reported success.
+DB-02 [x] Confirm `php database/migrate.php --status` reports no pending
+           Phase 2 migrations.
+DB-03 [ ] Verify actual unique indexes for customer email, product SKU/slug,
+           category slug, coupon code, cart ownership, cart item, inventory
+           product, order number, coupon usage/order, and payment reference.
+DB-04 [ ] Verify foreign keys and delete rules for carts, cart items, products,
+           inventory, orders, order items, addresses, coupons, and coupon maps.
+DB-05 [ ] Confirm nullable address columns and category meta description match
+           PHP validation and write behavior.
+DB-06 [ ] Confirm coupon target tables use identifiers compatible with model
+           inserts and have the expected foreign keys/indexes.
+DB-07 [~] Run clean-install schema against a separate empty test database.
+           Blocked: no separate empty test database was provided.
+DB-08 [~] Confirm clean-install schema imports without warnings/errors and
+           application migration status recognizes the baseline correctly.
+           Blocked with DB-07; only the existing local database was available.
+DB-09 [ ] Confirm migration runner refuses unsafe/destructive operations,
+           records each migration exactly once, and reports failures clearly.
+DB-10 [~] Test backup and restore of the database before release. No project-root
+           backup was found; an external backup/restore was not confirmed.
+DB-11 [x] Confirm migration 20261207_004_customer_coupon_integrity is applied
+           and password-reset/coupon-reservation/address-snapshot tables and
+           columns exist.
+
+PHASE 3 — INVENTORY AND ORDER INTEGRITY
+--------------------------------------
+INV-01 [x] Confirm migration 20261207_002_inventory_reservations is recorded
+            as applied. User reported success.
+INV-02 [ ] Confirm a new online order reserves inventory before the customer
+            is redirected to Paystack.
+INV-03 [ ] Confirm available stock = physical stock minus active reservations.
+INV-04 [~] With one unit remaining, run two truly concurrent reservation
+            attempts; exactly one must succeed. Blocked: no isolated concurrent
+            test setup was available.
+INV-05 [~] Confirm a COD order cannot consume stock reserved by an online order.
+            Blocked: no COD test order was authorized.
+INV-06 [~] Confirm another online checkout cannot reserve already-reserved
+            stock. Blocked: a second concurrent checkout/test session was not
+            available.
+INV-07 [ ] Confirm multi-product reservation is all-or-nothing; if one product
+            is unavailable, no partial reservations remain.
+INV-08 [ ] Confirm product/cart availability displays use available stock, not
+            physical stock alone, for tracked products.
+INV-09 [ ] Confirm untracked products do not reserve or deduct inventory.
+INV-10 [ ] Confirm each order item preserves the inventory-tracking setting
+            captured when that order was created.
+INV-11 [~] Confirm verified payment consumes that order's active reservation
+            and deducts physical stock exactly once. After one test success,
+            inventory showed zero reservations and lower physical stock; values
+            remained stable on reload. Exact-once ledger behavior was not verified.
+INV-12 [ ] Send duplicate callback/webhook success notifications; no second
+            stock deduction, coupon usage, or fulfillment occurs.
+INV-13 [ ] Confirm a retryable payment attempt does not release stock while
+            its payment session can still complete.
+INV-14 [ ] Confirm failed/closed payment attempts can release reservations.
+INV-15 [ ] Confirm an elapsed reservation enters the safe expiry/reconciliation
+            flow and is not released while gateway outcome is uncertain.
+INV-16 [ ] Confirm the reservation-expiry worker is safe to run repeatedly and
+            concurrently; consumed/released reservations remain unchanged.
+INV-17 [ ] Confirm COD cancellation restores only stock actually deducted and
+            cannot restore it twice.
+INV-18 [ ] Confirm pending online cancellation releases its reservation only
+            after the gateway attempt is terminal/closed.
+INV-19 [ ] Confirm paid-order cancellation follows the refund workflow and
+            does not silently restock or mark payment unpaid.
+INV-20 [ ] Confirm shipped/delivered orders cannot use ordinary cancellation.
+INV-21 [ ] Confirm admin inventory adjustments cannot reduce physical stock
+            below active reservations.
+INV-22 [ ] Confirm admin status/payment actions cannot bypass fulfillment,
+            reservation, refund, or history rules.
+INV-23 [~] Confirm cart cleanup removes only quantities fulfilled by the order;
+            items/quantities added later remain in the customer's cart. After
+            the one test order, the submitted cart was empty; concurrent/newly
+            added quantities were not tested.
+INV-24 [ ] Confirm all order state transitions and status-history rows are
+            valid and atomic under concurrent requests.
+
+PHASE 4 — PAYMENT COMPLETION (PAYSTACK ONLY)
+-------------------------------------------
+Scope decision: Flutterwave is removed. Paystack remains. Stripe is explicitly
+OUT OF SCOPE for this project phase.
+
+PAY-01 [ ] Confirm Flutterwave is removed from checkout options, allowed
+           payment methods, configuration, services, callbacks, webhooks,
+           autoloading, documentation, and environment examples.
+PAY-02 [ ] Confirm no dangling Flutterwave file include, route, constant,
+           environment key, or database value remains in active code.
+PAY-03 [~] Confirm Paystack initialization uses the server-calculated order
+           amount, NGN currency, unique stored reference, and absolute callback
+           URL built from the configured public APP_URL. Test checkout showed
+           the expected NGN total and Paystack Test mode; backend URL/config
+           details were not independently verified.
+PAY-04 [~] Confirm a payment attempt/reference is persisted safely and failed
+           initialization does not leave a permanently held reservation. One
+           attempt reached Paystack Test and completed; failed initialization
+           and cleanup remain untested.
+PAY-05 [ ] Confirm an ambiguous API timeout is reconciled before releasing
+           stock or creating a second payable attempt.
+PAY-06 [~] Confirm callback never trusts query-string success; it verifies the
+           transaction server-to-server using the stored reference. A test
+           success returned with the order marked Paid; query tampering and
+           server-verification behavior were not independently tested.
+PAY-07 [~] Verify reference, amount in kobo, NGN currency, provider status,
+           expected order, and payment-attempt association before fulfillment.
+           The test order showed the expected amount/currency and Paid status;
+           the full association/validation checks remain unverified.
+PAY-08 [ ] Verify the current Paystack webhook signing header (Paystack-Signature)
+           using the raw request body, timestamp/replay window, HMAC-SHA512,
+           and constant-time comparison. Support legacy X-Paystack-Signature
+           only as a documented transition fallback while the local
+           compatibility setting is enabled; disable it after migration.
+PAY-09 [ ] Confirm invalid/missing webhook signatures are rejected and do not
+           update orders, reservations, inventory, or payment records.
+PAY-10 [ ] Confirm webhook event is persisted/deduplicated before business
+           processing; duplicate and out-of-order deliveries are harmless.
+PAY-11 [ ] Confirm webhook and browser callback can race safely; only one
+           transaction performs fulfillment.
+PAY-12 [ ] Confirm non-success statuses (abandoned, failed, ongoing, pending,
+           processing, reversed) do not fulfill the order.
+PAY-13 [ ] Confirm successful webhook processing is acknowledged only under
+           the agreed durable-processing strategy; transient processing errors
+           remain retryable/reconcilable.
+PAY-14 [ ] Confirm unknown references and mismatched order/payment metadata
+           are recorded for review rather than silently discarded.
+PAY-15 [ ] Confirm pending payments can be reconciled against Paystack's
+           Verify Transaction API without trusting browser state.
+PAY-16 [ ] Confirm reconciliation is safe to repeat and cannot double-fulfill.
+PAY-17 [ ] Confirm refund requests are authenticated, amount-bounded, linked
+           to the original verified transaction, and idempotent.
+PAY-18 [ ] Confirm refund states (pending/processing/processed/failed or
+           needs-attention, where returned) are persisted and visible to admins.
+PAY-19 [ ] Confirm refund failure does not falsely mark the customer as
+           refunded; unresolved cases are visible for manual handling.
+PAY-20 [ ] Confirm paid-but-unfulfillable orders enter an explicit exception
+           and refund/reconciliation path, never false fulfillment.
+PAY-21 [~] Confirm test-mode callback/webhook flows work on a publicly
+           reachable test endpoint when available; localhost is not assumed
+           to receive provider webhooks directly. Paystack Test Success worked,
+           but no public webhook endpoint was available for delivery checks.
+PAY-22 [x] Confirm no real-money test is used for local integration testing.
+           Used Paystack's built-in Test Success outcome only; no real-money
+           transaction was initiated.
+
+PAY-23 [ ] Confirm refund webhook correlation supports flat and nested
+           transaction-reference payload shapes; duplicates after a terminal
+           refund status do not create an endless failed-event queue.
+PAY-24 [ ] Confirm a processed full refund is validated against actual
+           deducted amount/full-deduction data; no partial refund can mark the
+           order refunded or restore stock.
+PAY-25 [ ] Confirm `needs_attention` is visible to admins and directs the
+           required bank-detail step to Paystack Dashboard; Luméra does not
+           collect/store customer bank-account details in this phase.
+PAY-26 [ ] Confirm an order cannot be shipped while its refund is pending,
+           unknown, processing, needs-attention, or processed.
+PAY-27 [ ] Confirm a provider-confirmed failed refund cannot create a second
+           Luméra refund; a Paystack Dashboard retry updates the existing local
+           refund by its original unique reference. A definite pre-creation API
+           rejection with no provider refund ID may be retried safely.
+PAY-28 [ ] Confirm Paystack API requests are sent only to the official HTTPS
+           API host and never forward the secret key to a configured URL host.
+PAY-29 [ ] Confirm duplicate pre-existing Paystack payment references cause
+           migration preflight to stop before backfilling payment attempts.
+PAY-30 [ ] Confirm local/production environment contains no obsolete FLW_*
+           and FLUTTERWAVE_* keys; required Paystack webhook settings are present
+           without exposing any secret values in logs, prompts, or source control.
+PAY-31 [ ] Confirm refund provider payload storage excludes customer and bank
+           account details while preserving the provider refund ID across
+           later status notifications and dashboard retries.
+PAY-32 [ ] Confirm verified payment with missing/expired stock is recorded as
+           paid-but-unfulfilled, not falsely processed; admin can independently
+           verify and refund it, but cannot manually advance it to processing.
+PAY-33 [ ] Confirm a late successful payment for an already-cancelled order can
+           be refunded without restoring a previously released reservation twice.
+PAY-34 [ ] Confirm any open/provider-owned refund pauses fulfillment and all
+           forward order-status transitions until reconciled.
+PAY-35 [ ] Confirm Phase 4 migration preflight blocks every unpaid legacy
+           Flutterwave order, including rows already marked cancelled.
+PAY-36 [ ] Confirm paid historical Paystack attempts marked legacy_backfill
+           must pass fresh server-side verification before refund eligibility
+           is granted; the admin verification action must be visible.
+PAY-37 [ ] Confirm signed webhooks with references over 100 bytes are still
+           durably queued without truncation/collision, with indexed reference
+           stored as NULL for manual review.
+PAY-38 [ ] Confirm background reconciliation retries only eligible attempts;
+           manual/mismatched/reversed cases do not loop indefinitely, while a
+           verified paid-but-unfulfilled pending order can be retried.
+PAY-39 [ ] Confirm HTTP 409 during payment initialization is treated as an
+           ambiguous reference conflict and keeps stock reserved for the same
+           reference until provider verification resolves it.
+
+PHASE 5 — CUSTOMER AND BUSINESS LOGIC
+------------------------------------
+Implementation integrated; migration 004 applied and SMTP delivery confirmed.
+Remaining account, coupon and address regression cases are not yet fully tested.
+AUTH-01 [ ] Complete forgot-password request, token generation, expiration,
+            single-use validation, and password reset.
+AUTH-02 [ ] Confirm password reset responses do not disclose whether an email
+            address is registered; enforce rate limiting.
+AUTH-03 [ ] Confirm password-reset links use the configured absolute APP_URL.
+AUTH-04 [ ] Confirm email change keeps the current verified address until the
+            proposed new address is verified; expired/replayed tokens fail.
+AUTH-05 [~] User confirmed SMTP/mail delivery works; still verify that every
+            verification/resend path uses configured SMTP, reports delivery errors
+            safely, and enforces its rate limits.
+AUTH-06 [ ] Confirm users can regain access to existing customer/admin test
+            accounts through the intended recovery workflow.
+BIZ-01 [ ] Confirm order delivery address is snapshotted at order creation;
+            later address edits/deletions do not alter historical orders.
+BIZ-02 [ ] Confirm coupon type UI only offers implemented types or all offered
+            types are correctly validated and calculated.
+BIZ-03 [ ] Confirm first-order-only and stackable rules are either implemented
+            or removed from the UI/schema contract until supported.
+BIZ-04 [~] Confirm coupon usage limits are enforced atomically under concurrent
+            checkout and duplicate webhook/callback delivery. Blocked: no
+            isolated concurrent checkout/provider test setup was available.
+BIZ-05 [ ] Confirm coupon usage records once per finalized order only.
+BIZ-06 [ ] Confirm free-shipping rules are not presented as effective while
+            shipping remains zero/unimplemented.
+BIZ-07 [~] Confirm inventory tracking behavior is consistent in product,
+            cart, checkout, admin, COD, and online fulfillment. One successful
+            Paystack test order was reflected in the admin inventory; COD and
+            the remaining tracking paths were not tested.
+BIZ-08 [ ] Confirm customer order_count/total_spent values are recalculated or
+            maintained consistently from eligible orders.
+BIZ-09 [~] Confirm revenue excludes unpaid/cancelled/refunded orders according
+            to the agreed reporting policy. Dashboard revenue increased by the
+            single paid test order and did not include the existing unpaid
+            order; cancelled/refunded cases were not tested.
+BIZ-10 [ ] Confirm order numbers, financial totals, and historical item prices
+            remain stable after product/coupon changes.
+
+AUTH-07 [~] Confirm auth_version is retained when customer/admin middleware
+            refreshes session data; normal navigation must not log the user out.
+            After Paystack Test Success the site returned to Login and required
+            customer reauthentication; root cause was not determined.
+AUTH-08 [ ] Confirm password change/reset increments auth_version and invalidates
+            every other active session, while the current password-change session
+            continues safely with its refreshed version.
+AUTH-09 [ ] Confirm pending email change is cancelled when the customer reverts
+            the form to their current verified address; old links cannot change it.
+AUTH-10 [ ] Confirm an expired email-change link directs the signed-in customer
+            back to profile resend, not registration verification.
+AUTH-11 [ ] Confirm missing/invalid SMTP configuration produces a safe warning
+            and private log entry, never an uncaught PHPMailer fatal error.
+AUTH-12 [ ] Confirm account creation commits even if verification email delivery
+            fails, and resend can later deliver a fresh hashed token.
+AUTH-13 [~] Confirm parallel resend requests cannot bypass the 60-second
+            verification-email cooldown and inactive accounts receive no mail.
+            Blocked: no isolated parallel mail-test setup was available.
+AUTH-14 [~] Confirm concurrent signup/email-change requests cannot reserve the
+            same address as another account's current or pending email.
+            Blocked: no isolated concurrent account-test setup was available.
+AUTH-15 [ ] Confirm profile form POST redirects occur before page output and the
+            shared header/navigation render exactly once.
+BIZ-11 [ ] Confirm coupon reservations are created atomically with orders, held
+            while online payment remains payable, consumed once on verified payment,
+            and released only after the gateway attempt is terminal.
+BIZ-12 [~] Confirm global/per-customer coupon limits include active reservations
+            and cannot be exceeded by truly concurrent checkout requests.
+            Blocked: no isolated concurrent checkout test setup was available.
+BIZ-13 [ ] Confirm first-order-only coupons reject customers with a prior valid
+            order and allow customers whose earlier orders were cancelled/failed
+            or fully refunded according to the documented policy.
+BIZ-14 [ ] Confirm usage_limit = 0 means unlimited and blank admin usage-limit
+            input is stored as 0.
+BIZ-15 [ ] Confirm unsupported stackable/free-shipping options are not offered
+            or stored as enabled until the required cart/shipping behavior exists.
+BIZ-16 [ ] Confirm editing/deleting a saved address does not alter historical
+            order details, admin order view, or invoice delivery information.
+BIZ-17 [ ] Confirm legacy orders receive address snapshots from their existing
+            referenced address during migration; unresolved address references
+            stop migration rather than silently creating incomplete snapshots.
+BIZ-18 [ ] Confirm admin customer order-count/spend sorting and customer totals
+            are derived consistently from eligible orders, not stale denormalized
+            users.order_count/total_spent values.
+BIZ-19 [~] Confirm dashboard/customer revenue excludes unpaid, cancelled, and
+            refunded orders under the documented reporting policy. Dashboard
+            totals reflected the test-paid order and excluded the observed
+            unpaid order; cancelled/refunded/customer totals remain unverified.
+BIZ-20 [ ] Confirm coupon validity previews include active and consumed coupon
+            reservations, and coupon date checks use the database clock.
+BIZ-21 [ ] Confirm migration backfills legacy coupon uses as consumed except
+            already-cancelled/refunded orders, which are marked reversed and do
+            not consume future coupon capacity.
+BIZ-22 [ ] Confirm the admin coupon form offers only percentage/fixed discount
+            types; unsupported shipping and Buy X Get Y types are not selectable.
+
+PHASE 6 — ADMIN AND STOREFRONT COMPLETION
+---------------------------------------
+UI-01 [~] Confirm dashboard statistics are database-driven and use the agreed
+          definitions for paid revenue, orders, customers, and stock. After the
+          test payment, paid revenue/order count and product-category units
+          reflected the new order; other definitions were not fully verified.
+UI-02 [ ] Confirm report export performs a real authorized export or is removed.
+UI-03 [ ] Confirm Reviews CRUD/moderation and customer review history work, or
+          unfinished controls are removed from the UI.
+UI-04 [ ] Confirm Settings are persisted, validated, authorized, and used by
+          the application, or unfinished controls are removed.
+UI-05 [ ] Confirm customer detail pages show real related orders/reviews and
+          every internal link resolves to an existing route.
+UI-06 [ ] Confirm category/product delete behavior follows foreign-key and
+          historical-order rules; no destructive deletion of referenced data.
+UI-07 [ ] Confirm missing image references are repaired or valid placeholders
+          are added.
+UI-08 [ ] Confirm image MIME/content validation, size/dimension limits,
+          randomized names, and safe storage paths.
+UI-09 [ ] Confirm replaced/deleted upload files are removed only after the
+          database update commits; failed updates preserve the old asset.
+UI-10 [ ] Confirm uploads cannot execute as PHP or other server-side code.
+UI-11 [~] Confirm all customer/admin screens work at desktop and mobile sizes.
+          Representative screens loaded at desktop width; mobile was not tested.
+UI-12 [ ] Confirm all buttons, forms, filters, pagination, modals, and AJAX
+          actions have working server-side behavior and safe feedback.
+UI-13 [ ] Confirm public navigation shows Home/Shop/About/Contact/Login to
+          guests and switches Login to Profile for authenticated customers.
+UI-14 [ ] Confirm footer Account links show Login/Register to guests and
+          Profile/POST Logout to authenticated customers; newsletter controls
+          are present but clearly disabled until subscriptions are implemented.
+UI-15 [ ] Confirm product creation/edit use one canonical Price field only;
+          no regular, sale, or cost price inputs are exposed.
+UI-16 [ ] Confirm admin sidebar keeps the correct parent section active on
+          product/category create/edit/status and storefront-media subpages.
+UI-17 [ ] Confirm customer administration offers view/orders/status/delete only;
+          admins cannot edit customer personal details. Delete deactivates accounts
+          with order/review history.
+UI-18 [~] Confirm review moderation offers View/Hide/Restore/Delete only; hidden
+          reviews disappear publicly, and only eligible delivered-order customers
+          can submit one review per product. The available customer order is
+          Processing, not Delivered; review submission eligibility was blocked.
+UI-19 [ ] Confirm large admin number controls change by 100 while supporting
+          existing non-multiple values; discount, VAT, rating, and quantity precision
+          controls retain their smaller increments.
+UI-20 [ ] Confirm shop sorting newest/oldest updates the product grid asynchronously
+          and preserves search/category/price filters and browser URL state.
+UI-21 [ ] Confirm Storefront Media can select active best sellers and manage up to
+          six Instagram images, with failed saves preserving old files/settings.
+UI-22 [ ] Confirm product deletion deactivates products with order/review/reservation
+          history; customer deletion deactivates accounts with order/review history.
+UI-23 [ ] Confirm About and Contact navigation destinations resolve; Contact uses
+          the saved Settings email/phone/address and does not invent missing details.
+UI-24 [ ] Confirm store name/contact/brand-color Settings persist and affect the
+          public header/footer/contact page after reload.
+UI-25 [ ] Confirm uploaded content is restricted to valid JPG/PNG/WebP image data,
+          randomized filenames, size/dimension limits, and Apache upload execution denial.
+
+PHASE 7 — DEPLOYMENT PREPARATION AND RELEASE TESTING
+--------------------------------------------------
+Local XAMPP only; no staging/production host or provider dashboard was available.
+DEP-02 through DEP-15 are blocked for this run.
+DEP-01 [ ] Select the hosting provider/database/storage architecture and
+           confirm current PHP/MySQL support and plan limits.
+DEP-02 [~] Configure production environment variables; no secrets in source,
+           committed files, logs, or browser responses.
+DEP-03 [~] Set production APP_URL, HTTPS, secure cookie flags, and web root.
+DEP-04 [~] Confirm private config, docs, SQL dumps, tests, logs, and migration
+           scripts are not publicly downloadable/executable.
+DEP-05 [~] Confirm all required PHP extensions and supported PHP version are
+           available on hosting.
+DEP-06 [~] Configure managed MySQL, import the reconciled schema, and apply
+           migrations in order with a verified backup/restore procedure.
+DEP-07 [~] Configure persistent/object storage for uploads; verify upload,
+           replace, delete, and retrieval after redeploy/restart.
+DEP-08 [~] Configure SMTP and verify password-reset/verification messages.
+DEP-09 [~] Configure Paystack live credentials and public HTTPS webhook URL;
+           confirm dashboard webhook signing secret is installed.
+DEP-10 [~] Configure cron/scheduled reconciliation and reservation-expiry
+           tasks; verify locking, logs, retries, and idempotency.
+DEP-11 [~] Disable display_errors in production and verify private logging,
+           log rotation, and no sensitive data in logs.
+DEP-12 [~] Verify HTTPS, security headers, cookie settings, CORS policy, and
+           upload/document access restrictions.
+DEP-13 [~] Run full functional, security, payment, concurrency, and responsive
+           browser tests against staging before production release.
+DEP-14 [~] Run final smoke tests after deployment: homepage, shop, product,
+           cart, checkout, account recovery, order details, admin, and webhooks.
+DEP-15 [~] Verify production backup/restore, monitoring, rollback, and incident
+           recovery procedures.
+
+PHASE 6.1 — ADMIN OPERATIONS AND HOMEPAGE PROMOTIONS
+--------------------------------------------------
+OPS-01 [~] Confirm migration 20261208_001_admin_notifications_promotions is
+           applied and copies historical shared notifications into independent
+           per-active-admin inbox rows without losing their content/read state.
+           Migration status showed it applied; per-admin backfill behavior was
+           not exercised.
+OPS-02 [~] Confirm active admins each receive their own notification copies;
+           reading one admin's notification does not mark another admin's read.
+           Blocked: only one admin account/session was available.
+OPS-03 [ ] Create a customer and confirm one new-customer notification appears.
+OPS-04 [~] Place COD and Paystack orders; confirm each creates one notification
+           and low-stock alerts appear when available stock crosses threshold.
+           One Paystack Test order created order/payment and low-stock
+           notifications; COD was not tested.
+OPS-05 [~] Complete/fail/abandon Paystack test transactions; confirm matching
+           payment notifications and no duplicate notifications on repeated
+           callbacks/webhooks/reconciliation runs. One successful test outcome
+           produced a payment notification; failure/abandon/duplicate paths
+           remain untested.
+OPS-06 [ ] Submit a product review and confirm a review notification links to
+           admin review moderation.
+OPS-07 [ ] Confirm processed refund generates one notification; pending/failed
+           refund updates do not falsely say that a refund is complete.
+OPS-08 [~] Confirm the bell unread count, dropdown, mark-read and mark-all-read
+           work; links open the correct admin records. Dropdown showed the
+           test order, payment and low-stock notices with working record links;
+           read actions were not submitted.
+OPS-09 [~] Confirm global search returns product/category descriptions and IDs,
+           order IDs/numbers, customer name/email/phone/ID, coupon codes/descriptions/ID,
+           review text/ID and promotion title/write-up/ID; test keyboard navigation
+           and confirm password/token/credential/payment-secret fields are excluded.
+           Live product/category/order groups and keyboard selection were checked;
+           payment-reference search matched an order without displaying the
+           reference, and phone search returned customer/order records. Remaining
+           groups and sensitive-field exclusions were not fully tested.
+OPS-10 [x] Confirm search rejects non-admin requests and does not modify data.
+           No-cookie admin search was denied; no data was changed.
+OPS-11 [ ] Create/edit/pause/publish/delete promotions; verify CSRF, image
+           validation, live preview, image replacement cleanup and schedule validation.
+OPS-12 [ ] Attach active/inactive/expired and globally exhausted coupons; only
+           active, in-date coupons with remaining global capacity should appear.
+           Active/consumed coupon reservations count toward the global usage limit.
+OPS-13 [ ] Copy a displayed coupon code; verify clipboard feedback and ensure
+           copying does not apply a coupon automatically.
+OPS-14 [ ] Confirm one active promotion renders as a banner; two or more render
+           as a carousel with navigation, pagination and reduced-motion support.
+OPS-15 [~] Confirm promotions outside their schedule or paused/draft status are
+           not displayed publicly; verify coupon validation still governs use.
+           Homepage showed no managed promotion while the existing promotion
+           was Draft; published schedule and coupon behavior remain untested.
+OPS-16 [ ] Confirm CTA paths reject external URLs, javascript/data URLs, path
+           traversal and protocol-relative redirects.
+OPS-17 [ ] Verify notifications/search/promotions at desktop and mobile widths,
+           including empty, loading, error, no-result and long-content states.
+OPS-18 [ ] Confirm no migration or admin page creates duplicate promotion/coupon
+           relationships or duplicate notification event copies.
+OPS-19 [ ] Cancel an eligible customer order; confirm one admin notification is created and duplicate cancellation attempts do not create duplicate events.
+
+PUBLIC AND ADMIN SEARCH QUICK FIX — 2026-12-08
+----------------------------------------------
+SEARCH-01 [x] Public navbar search icon opens the search dialog without navigating.
+SEARCH-02 [x] Typing 2+ characters displays live suggestions from active database products.
+SEARCH-03 [x] Suggestions show real product image/name/category/price and open the correct product.
+SEARCH-04 [~] Search/Enter submits a real query and results page contains only database products.
+           Enter submission showed database-backed results; clicking the Search
+           button separately was not verified.
+SEARCH-05 [~] Product search matches name, SKU, slug, brand, descriptions and category.
+           Live name/category search worked; every indexed field was not exercised.
+SEARCH-06 [~] Category, price, sort and pagination filters work together and preserve the query.
+           Category/price/sort worked for a valid category; Body Lotion's empty
+           slug is ambiguous with All Categories, and pagination was not tested.
+SEARCH-07 [~] No-result, short-query, special-character and inactive-product states are safe; no fake products appear.
+           No-result, one-character and apostrophe/SQL-shaped inputs were safe;
+           the full special-character and inactive-product matrix was not run.
+SEARCH-08 [~] Admin search panel uses available page width and remains responsive; live results do not regress to stale queries.
+           Grouped live results rendered; responsive widths and stale-response
+           behavior were not verified.
+SEARCH-09 [~] Admin search covers products/categories/inventory context, orders/payment references/items, customers, coupons, reviews and promotions with valid links.
+           Product/category/order groups and links were checked; payment-reference
+           and phone queries returned matching records without exposing the
+           payment reference in the result. Remaining types were not fully exercised.
+SEARCH-10 [!] Admin search keyboard navigation, empty/loading/error states, role protection and sensitive-field exclusions work.
+           Keyboard selection and access denial were checked, but unauthenticated
+           JSON endpoints returned 302 HTML rather than JSON; other states and
+           sensitive-field exclusions remain untested.
+SEARCH-11 [~] Existing admin notification bell/actions, cart, public navigation and product detail behavior still work.
+           Read-only pages rendered; notification/cart mutation actions were not tested.
+SEARCH-12 [ ] Search tested at desktop, tablet and mobile widths; suggestions never overflow viewport.
+
+FINAL ADMIN / PROMOTION / SEARCH CONSOLIDATION FIX — 2026-12-08
+-------------------------------------------------------------
+FIX-01 [x] Promotions sidebar item alone is active on promotions.php; Marketing
+           remains active only on marketing.php and related marketing pages.
+FIX-02 [~] A new promotion defaults to Published, with start/end dates that
+           include the current application-local time; Draft and Paused remain
+           explicit options and do not appear on the homepage. Default status
+           and options were observed; application-time schedule behavior was not verified.
+FIX-03 [ ] Saving a new or edited promotion returns to promotions.php without
+           an id query parameter, displays a fresh empty form, and refreshes the
+           promotion list with the saved record.
+FIX-04 [ ] A successfully published, in-date promotion appears on the homepage
+           on the next request; editing its copy/image/schedule/status is
+           reflected on the next homepage request.
+FIX-05 [ ] Promotion date visibility uses the configured application timezone
+           rather than relying on the MySQL server timezone; test a promotion
+           starting now and one that has not started / has expired.
+FIX-06 [ ] Promotion image upload, replacement, remove-image, invalid upload,
+           validation failure and deletion do not orphan or prematurely delete
+           the currently saved image.
+FIX-07 [ ] Promotion save, publish/pause, and delete reject missing/invalid
+           CSRF tokens and preserve the current record on failed edits.
+FIX-08 [ ] Coupon create and edit submit successfully without a
+           "headers already sent / cannot modify header" warning; successful
+           save redirects to Marketing and validation errors remain visible.
+FIX-09 [ ] Coupon form rejects missing/invalid CSRF tokens; category/product
+           targeting and coupon usage limits still behave as before.
+FIX-10 [~] Order details with a missing/invalid order id redirect to Orders
+           before any page output; valid order details, status updates and
+           Paystack refund actions still work. Admin invalid-ID redirect and
+           valid detail rendering worked; status/refund actions were not submitted.
+FIX-11 [ ] Inventory edit rejects missing/invalid CSRF tokens and still saves
+           quantity, low-stock threshold and tracking state transactionally.
+FIX-12 [~] Notification mark-read and mark-all-read reject invalid CSRF tokens;
+           the admin notification dropdown and full inbox still work. Empty
+           state rendered before the test order; afterward the dropdown showed
+           order/payment/low-stock notices. CSRF and mark actions were not tested.
+FIX-13 [~] All admin pages load with their shared sidebar/topbar/footer; no
+           redirect or download response attempts to set headers after output.
+FIX-14 [~] Product, category, inventory, order, customer, coupon, review,
+           promotion, notification and settings navigation links open the
+           correct existing admin pages and active sidebar item. Representative
+           pages loaded; not every link/active state was checked.
+FIX-15 [~] Public search dialog opens without navigation; live suggestions,
+           result links, Enter submission, filters, sorting, pagination and
+           empty/no-result states use real active product records only. Dialog,
+           suggestions, results and empty/short queries were checked; pagination
+           and the full filter matrix remain untested.
+FIX-16 [~] Admin global search spans the page properly, groups real records,
+           returns valid edit/detail links, supports keyboard navigation and
+           does not show stale results from an older request. Grouped records,
+           links and keyboard selection worked; stale-response behavior was not tested.
+FIX-17 [~] Search handles special characters, IDs, descriptions, category,
+           brand, SKU, order payment references, order item names, customers,
+           coupon codes, reviews and promotions without exposing secrets. Some
+           public/admin queries, including phone and payment-reference lookup,
+           were exercised; full coverage/exclusions remain unverified.
+FIX-18 [~] Public storefront, cart, product details, checkout, customer account,
+           admin dashboard, inventory, order processing, reviews, notifications
+           and settings pass regression smoke tests after this patch. Read-only
+           smoke pages loaded and one authorized Paystack Test order completed;
+           other state-changing paths remain untested.
+FIX-19 [ ] Verify responsive layout and behavior at desktop, tablet and mobile
+           widths for the public search dialog, search results, admin search,
+           promotion form/list, coupon form and admin navigation.
+FIX-20 [~] Run the full master checklist after Copilot integration; record the
+           environment, result and evidence in the execution log below. This
+           session recorded partial read-only XAMPP/browser checks; many checks
+           remain blocked or untested.
+
+FINAL RELEASE GATE
+------------------
+[ ] All required checks above are either PASS or explicitly accepted with a
+    documented reason and mitigation.
+[ ] No unresolved critical/high security issue remains.
+[ ] No unresolved payment/inventory consistency issue remains.
+
+EXECUTION LOG — 2026-12-08
+-------------------------
+Environment: Local Windows/XAMPP, Apache 2.4.58, PHP 8.2.12, MySQL active,
+browser at http://localhost/lumera-skincare/. Existing migration status showed
+the four Phase 1–5 migrations and 20261208_001_admin_notifications_promotions
+applied. No migration was run during this browser-test session. A project-root
+database backup was not found; an external backup was not confirmed.
+
+Checks exercised (read-only except for the explicitly authorized Paystack test order):
+- Guest homepage/navigation, Shop, product detail, About and Contact pages.
+- Public search dialog, live product suggestion, result navigation, no-match,
+  one-character and apostrophe/SQL-shaped queries. Combined category/price/sort
+  filtering worked for a valid category.
+- Customer profile/order history, cart, valid order details and checkout
+  payment selection (Paystack/Cash on Delivery). With explicit user
+  authorization, one order using the existing cart was submitted via
+  Paystack Test Success; order showed Paid and the cart emptied. No
+  real-money transaction was initiated.
+- Admin dashboard, representative list/form pages, Promotions/Marketing,
+  Notifications, valid order details, invalid admin order redirect, and live
+  grouped search with keyboard selection. After the test order, inventory
+  showed zero reservations and reduced physical stock, stable on reload; the
+  dropdown showed order/payment/low-stock notifications. No admin mutation
+  was submitted.
+- Searching the test payment reference returned its order without displaying
+  the reference; searching by customer phone returned matching customer/order
+  records. Other search groups and sensitive-field exclusions remain untested.
+- Unauthenticated requests to representative admin pages were denied. Admin
+  JSON search/notification endpoints returned 302 HTML redirects rather than
+  JSON when unauthenticated.
+
+Defects/limitations observed:
+- Invalid customer order ID displayed a PHP headers-already-sent warning and
+  local filesystem path instead of redirecting cleanly.
+- Dashboard JavaScript reported the salesChart canvas was already in use.
+- Repeated local resource 404s and frontend warnings (missing icon, insufficient
+  Swiper slides, and GSAP selectors) were observed.
+- Body Lotion has an empty category slug, making the public category filter
+  ambiguous with All Categories.
+- No project-root backup was found; an external backup was not confirmed.
+  The user authorized one order using the existing cart and confirmed Paystack
+  Test mode. COD, refunds, moderation, coupon/promotion changes, manual
+  inventory changes, notification-read actions, responsive tablet/mobile,
+  multi-admin isolation, webhook, concurrency, and other payment outcomes
+  remain untested.
+- After Paystack Test Success, the site returned to Login; the customer
+  reauthenticated and then viewed the paid order. No real-money transaction
+  was initiated.
+
+No source code, .env, migrations, or upload files were changed. The one
+authorized test order updated database order/payment/inventory/notification
+records. Customer and payment details are intentionally omitted; no real-money
+transaction was initiated.
+[ ] Database backup and restore have been proven.
+[ ] Staging deployment has passed end-to-end testing.
+[ ] Production secrets and webhook configuration are verified.
+[ ] Project documentation and this checklist reflect the shipped behavior.
+
+EXECUTION LOG
+-------------
+Date | Check IDs | Environment | Result | Evidence / Notes
+-----|-----------|-------------|--------|----------------
+     |           |             |        |
+     |           |             |        |
+     |           |             |        |
+
+END OF CHECKLIST
