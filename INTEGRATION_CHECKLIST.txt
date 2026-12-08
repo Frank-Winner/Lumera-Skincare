@@ -572,8 +572,11 @@ SEARCH-12 [ ] Search tested at desktop, tablet and mobile widths; suggestions ne
 
 FINAL ADMIN / PROMOTION / SEARCH CONSOLIDATION FIX — 2026-12-08
 -------------------------------------------------------------
-FIX-01 [x] Promotions sidebar item alone is active on promotions.php; Marketing
+FIX-01 [!] Promotions sidebar item alone is active on promotions.php; Marketing
            remains active only on marketing.php and related marketing pages.
+           Second-round recheck supersedes the earlier pass: Promotions receives
+           `admin-menu-subactive`, while the stylesheet styles `.admin-menu a.active`;
+           Promotions therefore looks inactive. Marketing was not highlighted.
 FIX-02 [~] A new promotion defaults to Published, with start/end dates that
            include the current application-local time; Draft and Paused remain
            explicit options and do not appear on the homepage. Default status
@@ -639,6 +642,95 @@ FIX-20 [~] Run the full master checklist after Copilot integration; record the
            environment, result and evidence in the execution log below. This
            session recorded partial read-only XAMPP/browser checks; many checks
            remain blocked or untested.
+
+SECOND-ROUND READ-ONLY AUDIT — 2026-12-08
+-----------------------------------------
+Scope: Rechecked customer/admin/guest behavior and responsive layouts in the
+local XAMPP browser. Read-only only. No account, order, cart, payment,
+inventory, promotion, coupon, upload, notification-read, or database mutation
+was performed. Detailed report appended to INTEGRATION_TEST_EXECUTION_REPORT.md.
+
+R2-PUB-01 [x] Shop, product, search and contact pages had no measured horizontal
+           overflow at 1440x900, 1024x768, 768x1024 and 390x844.
+R2-PUB-02 [x] Public mobile navigation, live product suggestions and
+           database-backed search results worked; no fabricated product loop
+           was observed.
+R2-ADM-01 [x] Authorized admin search/notification requests returned JSON.
+           Notification listing was read-only; no read-state action was used.
+R2-ADM-02 [x] Admin search was grouped and responsive; ArrowDown selection and
+           Escape close worked at mobile width.
+R2-ADM-03 [~] Source includes stale-request protection, but delayed/out-of-order
+           response behavior was not runtime-tested.
+R2-ORD-01 [!] Valid customer order details rendered read-only. Missing,
+           malformed and nonexistent IDs returned HTML with a headers-already-
+           sent warning and local path disclosure instead of a clean redirect.
+R2-ADM-04 [!] Unauthenticated admin JSON requests returned 302 HTML; an
+           authenticated customer received 403 text/plain. Access was denied,
+           but the endpoint response format was not JSON.
+R2-DASH-01 [!] Dashboard Chart.js canvas collision reproduced on fresh load
+           and reload; source has two initializers for the same canvas.
+R2-CAT-01 [!] Body Lotion has an empty category value matching “All”; selecting
+           it or requesting `?category=body-lotion` does not filter the listing.
+           The Serums filter returned only the matching serum.
+R2-PROMO-01 [!] Promotions sidebar active styling is incorrect; see FIX-01.
+R2-PROMO-02 [x] Only a Draft promotion existed; the homepage rendered no
+           promotion section and no old hardcoded promotion content.
+R2-PROMO-03 [~] Source review confirms application-local schedule checks and
+           coupon status/date/global-capacity checks, including active/consumed
+           reservations. Published-promotion/coupon rendering could not be
+           exercised because no active promotion existed.
+R2-PROMO-04 [~] Promotion create/edit/delete, upload validation and image
+           cleanup were not submitted in this read-only audit.
+R2-RESP-01 [!] Homepage initially overflowed at all tested widths while the
+           fragrance heading had a 70px GSAP translate. Initial document widths
+           were 1455/1061/805/427px at 1440/1024/768/390px; after the entrance
+           animation completed they were 1425/1009/753/375px and no longer
+           overflowed the viewport.
+R2-RESP-02 [!] Admin dashboard overflowed at 1024px (document width 1257px);
+           no overflow was measured at 1440px, 768px or 390px.
+R2-RESP-03 [!] At 390px the notification popover was mostly off-screen
+           (approximately x=-192px, width 366px).
+R2-RESP-04 [!] Customer profile overflowed at 390px (document width 416px;
+           sidebar/cards reached about 398px); no overflow at 1024px.
+R2-CUST-01 [x] Customer order history had no horizontal overflow at 1024px
+           or 390px.
+R2-CART-01 [x] Empty cart view had no horizontal overflow at 1024px or 390px.
+R2-CUST-02 [~] Non-empty cart, add/remove, checkout and order mutations were
+           not attempted; cart was empty and this audit was read-only.
+R2-CUST-03 [~] Cross-customer order authorization is blocked until a safe
+           second customer account/order is available.
+R2-SEARCH-01 [~] Source review found bounded prepared searches for the covered
+           product/category/order/customer/coupon/review/promotion content and
+           no password, token-hash, credential, payment-secret or webhook-
+           payload output. Not every result group/exclusion was runtime-tested.
+R2-NOTIF-01 [~] Per-admin notification read isolation remains blocked; only
+           one administrator account was available. No read action was activated.
+R2-NOTIF-02 [~] Notification mutation CSRF checks were reviewed in source;
+           mutation requests were not sent.
+R2-CONTACT-01 [!] Contact page has contact details but no customer message form.
+R2-ADMIN-01 [!] No admin logout control is surfaced in the sidebar/topbar;
+           the shared logout route is POST + CSRF protected.
+R2-ROLE-01 [!] Settings has no administrator role-management UI/action.
+R2-ROLE-02 [~] Last-administrator safety cannot be exercised without role
+           management and would require changing account state.
+R2-RESOURCE-01 [!] Six homepage testimonial JPGs returned 404; testimonial
+           copy is repeated placeholder content.
+R2-RESOURCE-02 [!] Missing Lucide Instagram icon and nonfatal Swiper
+           insufficient-slides / GSAP absent-selector warnings were observed.
+R2-STORE-01 [x] Promotions and Storefront Media forms fit the tested widths;
+           no uploads or edits were submitted.
+R2-COUPON-01 [~] An older Apache log contains a coupon-create header warning.
+           Current source processes POST/redirect paths before the shared
+           header; the warning was not reproduced because no coupon POST was
+           attempted.
+R2-AUTH-01 [ ] Password recovery and staged email-change flows were not run.
+R2-PAY-01 [ ] No payment, webhook, refund, COD or other order test was run in
+           this read-only round. The prior authorized Paystack Test order was
+           left unchanged; no real-money transaction occurred.
+R2-DB-01 [ ] No migration, backup/restore, or database mutation was performed.
+
+Second-round counts: 8 PASS, 14 FAIL, 10 BLOCKED/PARTIALLY VERIFIED,
+3 NOT RUN (35 checks). These results do not replace the first-round history.
 
 FINAL RELEASE GATE
 ------------------
@@ -709,7 +801,7 @@ EXECUTION LOG
 -------------
 Date | Check IDs | Environment | Result | Evidence / Notes
 -----|-----------|-------------|--------|----------------
-     |           |             |        |
+2026-12-08 | R2-PUB through R2-DB | Local Windows/XAMPP + browser | Partial | Read-only second-round checks; see R2 results above and appended execution report.
      |           |             |        |
      |           |             |        |
 
